@@ -13,7 +13,7 @@ $ docker service create --name swarmdns \
                         -p 53:53/udp \
                         --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock,readonly \
                         --constraint "node.role == manager" \
-                        mazzolino/swarmdns \
+                        stevencom/swarmdns \
                         --domain swarm.example.com
 ```
 
@@ -82,7 +82,7 @@ When using `--rate-limit xxx`, the number of simultaneous requests being worked 
 
 ### Building
 
-Just run `docker-compose build`. It builds a docker image `mazzolino/swarmdns` by default.
+Just run `docker-compose build`. It builds a docker image `stevencom/swarmdns` by default.
 
 ### Testing
 

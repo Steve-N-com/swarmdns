@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/djmaze/swarmdns/swarm"
+	"github.com/Steve-N-com/swarmdns/swarm"
 	"github.com/miekg/dns"
 )
 

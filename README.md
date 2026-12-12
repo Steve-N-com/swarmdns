@@ -95,4 +95,4 @@ $ dig foo.swarm.example.com @localhost
 
 ## Credits
 
-This is a fork of [WildDNS](https://github.com/djmaze/wilddns). The code structure was originally adopted from [microdns](https://github.com/fffaraz/microdns). Thanks!
+This is a fork of [djmaze-swarmdns](https://github.com/djmaze/swarmdns), which is a fork of [WildDNS](https://github.com/djmaze/wilddns). The code structure was originally adopted from [microdns](https://github.com/fffaraz/microdns). Thanks!

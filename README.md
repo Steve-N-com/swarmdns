@@ -13,7 +13,7 @@ $ docker service create --name swarmdns \
                         -p 53:53/udp \
                         --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock,readonly \
                         --constraint "node.role == manager" \
-                        mazzolino/swarmdns
+                        mazzolino/swarmdns \
                         --domain swarm.example.com
 ```
 
@@ -58,12 +58,21 @@ The list of active nodes is refreshed once a minute. The TTL of the returned rec
 
 The domains to return results for need to be specified using the `--domain` flag (e.g. `-domain swarm.example.com`).
 
+Set the `SWARMDNS_REQUIRED_SERVICES` environment variable to a comma-separated list of Docker Swarm service names to require on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`. For example:
+
+```bash
+SWARMDNS_REQUIRED_SERVICES=web,api
+```
+
+Whitespace around service names is ignored. If the variable is unset or contains no service names, SwarmDNS keeps the default behaviour and includes all ready nodes.
+
 When given the `--log` flag, every matching request will be logged to STDOUT. Example:
 
     Request:   172.17.0.1      foo.swarm.example.com.
     Request:   172.17.0.1      bar.swarm.example.com.
 
 When using `--rate-limit xxx`, the number of simultaneous requests being worked on is limited to `xxx`. That means additional requests being sent in parallel will be delayed.
+
 ## Development
 
 ### Prerequisites

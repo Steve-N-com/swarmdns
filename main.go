@@ -143,6 +143,7 @@ func refreshNodes() {
 		serviceNodes, serviceErr := client.ListActiveNodes(service)
 		if serviceErr != nil { panic(serviceErr) }
 		refreshedByService[service] = serviceNodes
+		logger.Printf("Refreshed nodes for service %q: %v", service, serviceNodes)
 	}
 	mutex.Lock()
 	nodes = refreshedNodes

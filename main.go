@@ -38,6 +38,8 @@ var rateLimit int64
 var nodes []swarm.SwarmNode
 var mutex = &sync.Mutex{}
 var swarmDomains arrayFlags
+var localServices map[string]string
+var nodesByService map[string][]swarm.SwarmNode
 
 func main() {
 	var err error
@@ -57,6 +59,8 @@ func main() {
 	logger = log.New(os.Stderr, "", 0)
 
 	logger.Printf("Using domains: %v", swarmDomains)
+	localServices = parseLocalServices(os.Getenv("SWARMDNS_LOCAL_SERVICES"))
+	nodesByService = make(map[string][]swarm.SwarmNode)
 
 	if rateLimit > 0 {
 		logger.Printf("Limiting the number of simultaneous requests to %d", rateLimit)
@@ -132,7 +136,7 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 			logger.Printf("Request: %15s %s", ip, domain)
 		}
 
-		m.Answer = answerForNodes(domain)
+		service := localServiceForDomain(domain, *swarmDomain)\n\t\tif service == "" {\n\t\t\tm.Answer = answerForNodes(domain, nodes, false)\n\t\t} else {\n\t\t\tmutex.Lock()\n\t\t\tserviceNodes := append([]swarm.SwarmNode(nil), nodesByService[service]...)\n\t\t\tmutex.Unlock()\n\t\t\tm.Answer = answerForNodes(domain, serviceNodes, true)\n\t\t}
 	} else {
 		m.Answer = []dns.RR{}
 	}

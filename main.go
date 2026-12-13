@@ -31,7 +31,12 @@ var rateLimit int64
 var nodes []swarm.SwarmNode
 var mutex = &sync.Mutex{}
 var swarmDomains arrayFlags
-var localServices map[string]string
+type localServiceMapping struct {
+	Service     string
+	ManagerOnly bool
+}
+
+var localServices map[string]localServiceMapping
 var nodesByService map[string][]swarm.SwarmNode
 
 func main() {
@@ -99,13 +104,28 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 			ip, _, _ := net.SplitHostPort(w.RemoteAddr().String())
 			logger.Printf("Request: %15s %s", ip, domain)
 		}
-		service := localServiceForDomain(domain, *swarmDomain)
+		mapping, mapped := localServiceForDomain(domain, *swarmDomain)
 		mutex.Lock()
 		selectedNodes := nodes
 		includeWorkers := false
-		if service != "" {
-			selectedNodes = nodesByService[service]
-			includeWorkers = true
+		if mapped {
+			serviceNodes := nodesByService[mapping.Service]
+			if mapping.ManagerOnly {
+				var managerNodes []swarm.SwarmNode
+				for _, node := range serviceNodes {
+					if node.IsManager {
+						managerNodes = append(managerNodes, node)
+					}
+				}
+				// Use the mapping only when the service has an active manager task.
+				// Otherwise retain the default manager-node response.
+				if len(managerNodes) > 0 {
+					selectedNodes = managerNodes
+				}
+			} else {
+				selectedNodes = serviceNodes
+				includeWorkers = true
+			}
 		}
 		selectedNodes = append([]swarm.SwarmNode(nil), selectedNodes...)
 		mutex.Unlock()
@@ -152,23 +172,28 @@ func refreshNodes() {
 	mutex.Unlock()
 }
 
-func parseLocalServices(value string) map[string]string {
-	result := make(map[string]string)
+func parseLocalServices(value string) map[string]localServiceMapping {
+	result := make(map[string]localServiceMapping)
 	for _, entry := range strings.Split(value, ",") {
 		parts := strings.SplitN(strings.TrimSpace(entry), "=", 2)
 		if len(parts) != 2 { continue }
 		prefix := strings.ToLower(strings.TrimSpace(parts[0]))
-		service := strings.TrimSpace(parts[1])
-		if prefix != "" && service != "" { result[prefix] = service }
+		serviceAndFlag := strings.SplitN(strings.TrimSpace(parts[1]), ":", 2)
+		service := strings.TrimSpace(serviceAndFlag[0])
+		managerOnly := len(serviceAndFlag) == 2 && strings.EqualFold(strings.TrimSpace(serviceAndFlag[1]), "manager")
+		if prefix != "" && service != "" {
+			result[prefix] = localServiceMapping{Service: service, ManagerOnly: managerOnly}
+		}
 	}
 	return result
 }
 
-func localServiceForDomain(domain, baseDomain string) string {
+func localServiceForDomain(domain, baseDomain string) (localServiceMapping, bool) {
 	name := strings.TrimSuffix(strings.ToLower(domain), ".")
 	base := strings.TrimSuffix(strings.ToLower(baseDomain), ".")
-	if !strings.HasSuffix(name, "."+base) { return "" }
+	if !strings.HasSuffix(name, "."+base) { return localServiceMapping{}, false }
 	prefix := strings.TrimSuffix(name, "."+base)
-	if strings.Contains(prefix, ".") { return "" }
-	return localServices[prefix]
+	if strings.Contains(prefix, ".") { return localServiceMapping{}, false }
+	mapping, ok := localServices[prefix]
+	return mapping, ok
 }

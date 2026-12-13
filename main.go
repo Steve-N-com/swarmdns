@@ -170,13 +170,38 @@ func shuffleRRs(src []dns.RR) []dns.RR {
 }
 
 func refreshNodes() {
-	var err error
-
-	mutex.Lock()
-	nodes, err = client.ListActiveNodes()
-	logger.Printf("Refreshed nodes: %v\n", nodes)
-	mutex.Unlock()
-	if err != nil {
-		panic(err)
+	refreshedNodes, err := client.ListActiveNodes()
+	if err != nil { panic(err) }
+	refreshedByService := make(map[string][]swarm.SwarmNode)
+	for _, service := range localServices {
+		if _, exists := refreshedByService[service]; exists { continue }
+		serviceNodes, serviceErr := client.ListActiveNodes(service)
+		if serviceErr != nil { panic(serviceErr) }
+		refreshedByService[service] = serviceNodes
 	}
+	mutex.Lock()
+	nodes = refreshedNodes
+	nodesByService = refreshedByService
+	logger.Printf("Refreshed nodes: %v\\n", nodes)
+	mutex.Unlock()
+}
+
+func parseLocalServices(value string) map[string]string {
+	result := make(map[string]string)
+	for _, entry := range strings.Split(value, ",") {
+		parts := strings.SplitN(strings.TrimSpace(entry), "=", 2)
+		if len(parts) != 2 { continue }
+		prefix, service := strings.ToLower(strings.TrimSpace(parts[0])), strings.TrimSpace(parts[1])
+		if prefix != "" && service != "" { result[prefix] = service }
+	}
+	return result
+}
+
+func localServiceForDomain(domain, baseDomain string) string {
+	name := strings.TrimSuffix(strings.ToLower(domain), ".")
+	base := strings.TrimSuffix(strings.ToLower(baseDomain), ".")
+	if !strings.HasSuffix(name, "."+base) { return "" }
+	prefix := strings.TrimSuffix(name, "."+base)
+	if strings.Contains(prefix, ".") { return "" }
+	return localServices[prefix]
 }

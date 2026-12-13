@@ -46,7 +46,7 @@ func NewClient() (Client, error) {
 	return swarmClient{api: cli, requiredServices: requiredServices}, nil
 }
 
-func (client swarmClient) ListActiveNodes() ([]SwarmNode, error) {
+func (client swarmClient) ListActiveNodes(serviceNames ...string) ([]SwarmNode, error) {
 	ctx := context.Background()
 	var listOptions types.NodeListOptions
 	apiNodes, err := client.api.NodeList(ctx, listOptions)
@@ -62,9 +62,9 @@ func (client swarmClient) ListActiveNodes() ([]SwarmNode, error) {
 		if err != nil {
 			return nil, err
 		}
-		serviceNames := make(map[string]string, len(services))
+		serviceIDs := make(map[string]string, len(services))
 		for _, service := range services {
-			serviceNames[service.ID] = service.Spec.Annotations.Name
+			serviceIDs[service.ID] = service.Spec.Annotations.Name
 		}
 
 		tasks, err := client.api.TaskList(ctx, types.TaskListOptions{})
@@ -75,7 +75,7 @@ func (client swarmClient) ListActiveNodes() ([]SwarmNode, error) {
 			if task.DesiredState != swarm.TaskStateRunning || task.Status.State != swarm.TaskStateRunning {
 				continue
 			}
-			serviceName := serviceNames[task.ServiceID]
+			serviceName := serviceIDs[task.ServiceID]
 			if serviceName == "" {
 				continue
 			}
@@ -92,7 +92,7 @@ func (client swarmClient) ListActiveNodes() ([]SwarmNode, error) {
 		if node.Status.State != swarm.NodeStateReady {
 			continue
 		}
-		if len(client.requiredServices) > 0 {
+		if len(client.requiredServices) > 0 || len(serviceNames) > 0 {
 			activeServices := runningServicesByNode[node.ID]
 			allServicesActive := true
 			for _, service := range client.requiredServices {

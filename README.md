@@ -89,6 +89,21 @@ Set the `SWARMDNS_LOCAL_SERVICES` environment variable to a comma-separated list
 
 Append the optional `:manager` flag to a mapping (for example, `api=api-service:manager`) to use that mapping only when the service has a running task on a manager node. In that case, only manager nodes running the service are returned. If the service is running only on worker nodes, SwarmDNS falls back to the normal manager-node behaviour for that prefix. Unconfigured prefixes and the bare domain also keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
 
+#### Docker service labels
+
+##### Local services
+
+The same mappings can be configured directly on Docker Swarm services using service labels, instead of (or alongside) `SWARMDNS_LOCAL_SERVICES`. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour:
+
+```bash
+docker service create --name api-service \
+  --label swarmdns.service=api \
+  --label swarmdns.managersonly=true \
+  nginx
+```
+
+This makes `api.swarm.example.com` resolve to manager nodes running `api-service`. If no manager is running a task for it, the normal manager-node response is used. Service labels are reread on each 60-second refresh. If an environment mapping and a service-label mapping use the same prefix, the service-label mapping takes precedence.
+
 ## Development
 
 ### Prerequisites

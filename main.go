@@ -37,6 +37,7 @@ type localServiceMapping struct {
 }
 
 var localServices map[string]localServiceMapping
+var environmentLocalServices map[string]localServiceMapping
 var nodesByService map[string][]swarm.SwarmNode
 
 func main() {
@@ -53,7 +54,8 @@ func main() {
 	}
 	logger = log.New(os.Stderr, "", 0)
 	logger.Printf("Using domains: %v", swarmDomains)
-	localServices = parseLocalServices(os.Getenv("SWARMDNS_LOCAL_SERVICES"))
+	environmentLocalServices = parseLocalServices(os.Getenv("SWARMDNS_LOCAL_SERVICES"))
+	localServices = environmentLocalServices
 	nodesByService = make(map[string][]swarm.SwarmNode)
 	if rateLimit > 0 { logger.Printf("Limiting the number of simultaneous requests to %d", rateLimit) }
 	client, err = swarm.NewClient()
@@ -104,8 +106,8 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 			ip, _, _ := net.SplitHostPort(w.RemoteAddr().String())
 			logger.Printf("Request: %15s %s", ip, domain)
 		}
-		mapping, mapped := localServiceForDomain(domain, *swarmDomain)
 		mutex.Lock()
+		mapping, mapped := localServiceForDomain(domain, *swarmDomain)
 		selectedNodes := nodes
 		includeWorkers := false
 		if mapped {
@@ -157,8 +159,22 @@ func shuffleRRs(src []dns.RR) []dns.RR {
 func refreshNodes() {
 	refreshedNodes, err := client.ListActiveNodes()
 	if err != nil { panic(err) }
+
+	refreshedLocalServices := make(map[string]localServiceMapping, len(environmentLocalServices))
+	for prefix, mapping := range environmentLocalServices {
+		refreshedLocalServices[prefix] = mapping
+	}
+	labelMappings, err := client.ListLocalServiceMappings()
+	if err != nil { panic(err) }
+	for _, mapping := range labelMappings {
+		refreshedLocalServices[mapping.Prefix] = localServiceMapping{
+			Service: mapping.Service,
+			ManagerOnly: mapping.ManagerOnly,
+		}
+	}
+
 	refreshedByService := make(map[string][]swarm.SwarmNode)
-	for _, mapping := range localServices {
+	for _, mapping := range refreshedLocalServices {
 		service := mapping.Service
 		if _, exists := refreshedByService[service]; exists { continue }
 		serviceNodes, serviceErr := client.ListActiveNodes(service)
@@ -167,6 +183,7 @@ func refreshNodes() {
 		logger.Printf("Refreshed nodes for service %q: %v", service, serviceNodes)
 	}
 	mutex.Lock()
+	localServices = refreshedLocalServices
 	nodes = refreshedNodes
 	nodesByService = refreshedByService
 	logger.Printf("Refreshed nodes: %v", nodes)

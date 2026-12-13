@@ -1,4 +1,4 @@
-module github.com/djmaze/swarmdns
+module github.com/Steve-N-com/swarmdns
 
 go 1.18
 

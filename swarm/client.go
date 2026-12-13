@@ -18,8 +18,15 @@ type SwarmNode struct {
 	IsManager bool
 }
 
+type ServiceMapping struct {
+	Prefix      string
+	Service     string
+	ManagerOnly bool
+}
+
 type Client interface {
 	ListActiveNodes(serviceNames ...string) ([]SwarmNode, error)
+	ListLocalServiceMappings() ([]ServiceMapping, error)
 }
 
 type swarmClient struct {
@@ -35,6 +42,25 @@ func NewClient() (Client, error) {
 		if service = strings.TrimSpace(service); service != "" { requiredServices = append(requiredServices, service) }
 	}
 	return swarmClient{api: cli, requiredServices: requiredServices}, nil
+}
+
+func (client swarmClient) ListLocalServiceMappings() ([]ServiceMapping, error) {
+	services, err := client.api.ServiceList(context.Background(), types.ServiceListOptions{})
+	if err != nil { return nil, err }
+
+	var mappings []ServiceMapping
+	for _, service := range services {
+		labels := service.Spec.Annotations.Labels
+		prefix := strings.ToLower(strings.TrimSpace(labels["swarmdns.service"]))
+		if prefix == "" { continue }
+		managerOnly := strings.EqualFold(strings.TrimSpace(labels["swarmdns.managersonly"]), "true")
+		mappings = append(mappings, ServiceMapping{
+			Prefix: prefix,
+			Service: service.Spec.Annotations.Name,
+			ManagerOnly: managerOnly,
+		})
+	}
+	return mappings, nil
 }
 
 func (client swarmClient) ListActiveNodes(serviceNames ...string) ([]SwarmNode, error) {

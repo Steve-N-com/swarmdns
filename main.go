@@ -124,7 +124,9 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 				if len(managerNodes) > 0 {
 					selectedNodes = managerNodes
 				}
-			} else {
+			} else if len(serviceNodes) > 0 {
+				// An inactive service must not produce an empty DNS response.
+				// Keep the default manager-node response until the service is running.
 				selectedNodes = serviceNodes
 				includeWorkers = true
 			}

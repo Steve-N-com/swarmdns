@@ -213,7 +213,6 @@ func localServiceForDomain(domain, baseDomain string) (localServiceMapping, bool
 	base := strings.TrimSuffix(strings.ToLower(baseDomain), ".")
 	if !strings.HasSuffix(name, "."+base) { return localServiceMapping{}, false }
 	prefix := strings.TrimSuffix(name, "."+base)
-	if strings.Contains(prefix, ".") { return localServiceMapping{}, false }
 	mapping, ok := localServices[prefix]
 	return mapping, ok
 }

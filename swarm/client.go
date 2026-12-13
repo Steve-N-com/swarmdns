@@ -19,7 +19,7 @@ type SwarmNode struct {
 }
 
 type Client interface {
-	ListActiveNodes() ([]SwarmNode, error)
+	ListActiveNodes(serviceNames ...string) ([]SwarmNode, error)
 }
 
 type swarmClient struct {
@@ -57,7 +57,7 @@ func (client swarmClient) ListActiveNodes() ([]SwarmNode, error) {
 	// Only query services and tasks when filtering has been configured, preserving
 	// the original node-listing behaviour otherwise.
 	runningServicesByNode := make(map[string]map[string]bool)
-	if len(client.requiredServices) > 0 {
+	if len(client.requiredServices) > 0 || len(serviceNames) > 0 {
 		services, err := client.api.ServiceList(ctx, types.ServiceListOptions{})
 		if err != nil {
 			return nil, err

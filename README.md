@@ -58,7 +58,9 @@ The list of active nodes is refreshed once a minute. The TTL of the returned rec
 
 The domains to return results for need to be specified using the `--domain` flag (e.g. `-domain swarm.example.com`).
 
-Set the `SWARMDNS_LOCAL_SERVICES` environment variable to a comma-separated list of `prefix=service` mappings. For example, `api=api-service,web=web-service` makes `api.swarm.example.com` resolve only to nodes running `api-service`, and `web.swarm.example.com` resolve only to nodes running `web-service`. The service must have a task whose desired and current states are both `running`. Unconfigured prefixes and the bare domain keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.\n\nSet the `SWARMDNS_REQUIRED_SERVICES` environment variable to a comma-separated list of Docker Swarm service names to require on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`. For example:
+Set the `SWARMDNS_LOCAL_SERVICES` environment variable to a comma-separated list of `prefix=service` mappings. For example, `api=api-service,web=web-service` makes `api.swarm.example.com` resolve only to nodes running `api-service`, and `web.swarm.example.com` resolve only to nodes running `web-service`. The service must have a task whose desired and current states are both `running`. Unconfigured prefixes and the bare domain keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
+
+Set the `SWARMDNS_REQUIRED_SERVICES` environment variable to a comma-separated list of Docker Swarm service names to require on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`. For example:
 
 ```bash
 SWARMDNS_REQUIRED_SERVICES=web,api

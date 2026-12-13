@@ -65,9 +65,9 @@ Append the optional `:manager` flag to a mapping (for example, `api=api-service:
 The same mappings can be configured directly on Docker Swarm services using service labels, instead of (or alongside) `SWARMDNS_LOCAL_SERVICES`. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour:
 
 ```bash
-docker service create --name api-service \\
-  --label swarmdns.service=api \\
-  --label swarmdns.managersonly=true \\
+docker service create --name api-service \
+  --label swarmdns.service=api \
+  --label swarmdns.managersonly=true \
   nginx
 ```
 

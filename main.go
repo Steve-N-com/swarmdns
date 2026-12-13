@@ -158,7 +158,8 @@ func refreshNodes() {
 	refreshedNodes, err := client.ListActiveNodes()
 	if err != nil { panic(err) }
 	refreshedByService := make(map[string][]swarm.SwarmNode)
-	for _, service := range localServices {
+	for _, mapping := range localServices {
+		service := mapping.Service
 		if _, exists := refreshedByService[service]; exists { continue }
 		serviceNodes, serviceErr := client.ListActiveNodes(service)
 		if serviceErr != nil { panic(serviceErr) }

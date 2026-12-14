@@ -181,6 +181,15 @@ func refreshNodes() {
 		if _, exists := refreshedByService[service]; exists { continue }
 		serviceNodes, serviceErr := client.ListActiveNodes(service)
 		if serviceErr != nil { panic(serviceErr) }
+		if mapping.ManagerOnly {
+			var managerNodes []swarm.SwarmNode
+			for _, node := range serviceNodes {
+				if node.IsManager {
+					managerNodes = append(managerNodes, node)
+				}
+			}
+			serviceNodes = managerNodes
+		}
 		refreshedByService[service] = serviceNodes
 		logger.Printf("Refreshed nodes for service %q: %v", service, serviceNodes)
 	}

@@ -181,6 +181,8 @@ func refreshNodes() {
 		if _, exists := refreshedByService[service]; exists { continue }
 		serviceNodes, serviceErr := client.ListActiveNodes(service)
 		if serviceErr != nil { panic(serviceErr) }
+		refreshedByService[service] = serviceNodes
+		loggedServiceNodes := serviceNodes
 		if mapping.ManagerOnly {
 			var managerNodes []swarm.SwarmNode
 			for _, node := range serviceNodes {
@@ -188,10 +190,15 @@ func refreshNodes() {
 					managerNodes = append(managerNodes, node)
 				}
 			}
-			serviceNodes = managerNodes
+			// Manager-only services use active manager tasks when available.
+			// If the service only runs on workers, DNS falls back to all managers.
+			if len(managerNodes) > 0 {
+				loggedServiceNodes = managerNodes
+			} else {
+				loggedServiceNodes = refreshedNodes
+			}
 		}
-		refreshedByService[service] = serviceNodes
-		logger.Printf("Refreshed nodes for service %q: %v", service, serviceNodes)
+		logger.Printf("Refreshed nodes for service %q: %v", service, loggedServiceNodes)
 	}
 	mutex.Lock()
 	localServices = refreshedLocalServices

@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"log"
@@ -16,6 +17,9 @@ import (
 	"github.com/Steve-N-com/swarmdns/swarm"
 	"github.com/miekg/dns"
 )
+
+//go:embed VERSION
+var version string
 
 type arrayFlags []string
 func (i *arrayFlags) String() string { return "my string representation" }
@@ -41,6 +45,8 @@ var environmentLocalServices map[string]localServiceMapping
 var nodesByService map[string][]swarm.SwarmNode
 
 func main() {
+	log.Printf("SwarmDNS %s", strings.TrimSpace(version))
+
 	var err error
 	var handler dns.HandlerFunc
 	flag.Var(&swarmDomains, "domain", "[required] Domain to resolve addresses for (can be specified multiple times)")

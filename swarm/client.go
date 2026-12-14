@@ -68,7 +68,12 @@ func (client swarmClient) ListActiveNodes(serviceNames ...string) ([]SwarmNode, 
 	apiNodes, err := client.api.NodeList(ctx, types.NodeListOptions{})
 	if err != nil { return nil, err }
 
-	required := append(append([]string{}, client.requiredServices...), serviceNames...)
+	var required []string
+	if len(serviceNames) == 0 {
+		required = append(required, client.requiredServices...)
+	} else {
+		required = append(required, serviceNames...)
+	}
 	runningServicesByNode := make(map[string]map[string]bool)
 	if len(required) > 0 {
 		services, err := client.api.ServiceList(ctx, types.ServiceListOptions{})

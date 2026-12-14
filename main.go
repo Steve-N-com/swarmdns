@@ -79,14 +79,14 @@ func main() {
 	} else { handler = dns.HandlerFunc(handleRequest) }
 	go func() {
 		srv := &dns.Server{Addr: ":53", Net: "udp", Handler: handler}
-		if err := srv.ListenAndServe(); err != nil { logger.Fatalf("Failed to set udp listener %s\\n", err.Error()) }
+		if err := srv.ListenAndServe(); err != nil { logger.Fatalf("Failed to set udp listener %s\n", err.Error()) }
 	}()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	for {
 		select {
 		case received := <-sig:
-			logger.Fatalf("Signal (%d) received, stopping\\n", received)
+			logger.Fatalf("Signal (%d) received, stopping\n", received)
 			ticker.Stop()
 		}
 	}

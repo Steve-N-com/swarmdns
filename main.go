@@ -75,7 +75,7 @@ func main() {
 		srv := &dns.Server{Addr: ":53", Net: "udp", Handler: handler}
 		if err := srv.ListenAndServe(); err != nil { logger.Fatalf("Failed to set udp listener %s\n", err.Error()) }
 	}()
-	sig := make(chan os.Signal)
+	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	for {
 		select {

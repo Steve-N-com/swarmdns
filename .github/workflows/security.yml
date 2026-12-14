@@ -5,9 +5,11 @@ on:
     branches:
       - chore/infra-update
       - security/dependency-hardening
+      - develop
   pull_request:
     branches:
       - chore/infra-update
+      - develop
   schedule:
     - cron: "23 7 * * 1"
   workflow_dispatch:

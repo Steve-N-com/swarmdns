@@ -1,6 +1,6 @@
 # SwarmDNS
 
-A tiny dockerized DNS service for Docker swarm mode. It always returns the IP(s) of all active swarm nodes.
+A tiny dockerized DNS service for Docker swarm mode. It returns the IP(s) of all active swarm nodes or of specific swarm nodes where specific services are running.
 
 That makes it easy to host an arbitrary number of swarm services on a subdomain. Just add an `NS` record for the chosen subdomain for _every manager node_ in the swarm.
 
@@ -56,22 +56,53 @@ The list of active nodes is refreshed once a minute. The TTL of the returned rec
 
 ### Options
 
+#### Command line
+
+##### Domain
+
 The domains to return results for need to be specified using the `--domain` flag (e.g. `-domain swarm.example.com`).
 
-Set the `SWARMDNS_REQUIRED_SERVICES` environment variable to a comma-separated list of Docker Swarm service names to require on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`. For example:
-
-```bash
-SWARMDNS_REQUIRED_SERVICES=web,api
-```
-
-Whitespace around service names is ignored. If the variable is unset or contains no service names, SwarmDNS keeps the default behaviour and includes all ready nodes.
+##### Log
 
 When given the `--log` flag, every matching request will be logged to STDOUT. Example:
 
     Request:   172.17.0.1      foo.swarm.example.com.
     Request:   172.17.0.1      bar.swarm.example.com.
 
+##### Rate limit
+
 When using `--rate-limit xxx`, the number of simultaneous requests being worked on is limited to `xxx`. That means additional requests being sent in parallel will be delayed.
+
+#### Environment variables
+
+##### Required services
+
+Set the `SWARMDNS_REQUIRED_SERVICES` environment variable to a comma-separated list of Docker Swarm service names to require on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`. For example:
+
+    SWARMDNS_REQUIRED_SERVICES=web,api
+
+Whitespace around service names is ignored. If the variable is unset or contains no service names, SwarmDNS keeps the default behaviour and includes all ready nodes.
+
+##### Local services
+
+Set the `SWARMDNS_LOCAL_SERVICES` environment variable to a comma-separated list of `prefix=service` mappings. For example, `api=api-service,web=web-service` makes `api.swarm.example.com` resolve only to nodes running `api-service`, and `web.swarm.example.com` resolve only to nodes running `web-service`. The service must have a task whose desired and current states are both `running`.
+
+Append the optional `:manager` flag to a mapping (for example, `api=api-service:manager`) to use that mapping only when the service has a running task on a manager node. In that case, only manager nodes running the service are returned. If the service is running only on worker nodes, SwarmDNS falls back to the normal manager-node behaviour for that prefix. Unconfigured prefixes and the bare domain also keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
+
+#### Docker service labels
+
+##### Local services
+
+The same mappings can be configured directly on Docker Swarm services using service labels, instead of (or alongside) `SWARMDNS_LOCAL_SERVICES`. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour:
+
+```bash
+docker service create --name api-service \
+  --label swarmdns.service=api \
+  --label swarmdns.managersonly=true \
+  nginx
+```
+
+This makes `api.swarm.example.com` resolve to manager nodes running `api-service`. If no manager is running a task for it, the normal manager-node response is used. Service labels are reread on each 60-second refresh. If an environment mapping and a service-label mapping use the same prefix, the service-label mapping takes precedence.
 
 ## Development
 

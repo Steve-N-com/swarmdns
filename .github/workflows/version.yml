@@ -50,3 +50,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "SwarmDNS $version"
           git push origin "$tag"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="$(tr -d '[:space:]' < VERSION)"
+          case "$GITHUB_REF_NAME" in
+            develop)
+              gh release create "p${version}" --generate-notes --prerelease
+              ;;
+            master)
+              gh release create "v${version}" --generate-notes --latest
+              ;;
+          esac

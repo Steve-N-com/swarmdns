@@ -1,0 +1,52 @@
+name: Sync vendored Go dependencies
+
+on:
+  push:
+    branches:
+      - security/dependency-hardening
+    paths:
+      - .github/workflows/sync-vendor.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-vendor:
+    if: github.ref == 'refs/heads/security/dependency-hardening'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out dependency-hardening branch
+        uses: actions/checkout@v6
+        with:
+          ref: security/dependency-hardening
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Tidy modules and regenerate vendor tree
+        run: |
+          go mod tidy
+          go mod vendor
+
+      - name: Validate dependencies and code
+        run: |
+          go test ./...
+          go vet ./...
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - name: Commit generated dependency files and remove temporary workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm .github/workflows/sync-vendor.yml
+          git add go.mod go.sum vendor/ .github/workflows/sync-vendor.yml
+          if git diff --cached --quiet; then
+            echo "No dependency or vendor changes to commit."
+            exit 0
+          fi
+          git commit -m "build: sync vendored dependencies"
+          git push origin HEAD:security/dependency-hardening

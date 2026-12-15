@@ -131,35 +131,56 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 		}
 		mutex.Lock()
 		mapping, mapped := localServiceForDomain(domain, *swarmDomain)
-		selectedNodes := nodes
-		includeWorkers := returnWorkers
+		selectedNodes := append([]swarm.SwarmNode(nil), nodes...)
 		if mapped {
-			serviceNodes := nodesByService[mapping.Service]
-			if mapping.ManagerOnly && len(serviceNodes) > 0 {
-				var managerNodes []swarm.SwarmNode
-				for _, node := range serviceNodes {
-					if node.IsManager {
-						managerNodes = append(managerNodes, node)
-					}
-				}
-				if len(managerNodes) > 0 {
-					selectedNodes = managerNodes
-					includeWorkers = false
-				}
-				// If there are no eligible service nodes (including managers for
-				// manager-only mappings), keep the default node set and worker policy.
-			} else if !mapping.ManagerOnly && len(serviceNodes) > 0 {
-				selectedNodes = serviceNodes
-				includeWorkers = true
-			}
-			// An empty service result always retains the default node set and
-			// --return-workers policy.
+			selectedNodes = selectNodesForService(mapping, nodes, nodesByService[mapping.Service], returnWorkers)
+		} else if !returnWorkers {
+			selectedNodes = managerNodesOnly(selectedNodes)
 		}
-		selectedNodes = append([]swarm.SwarmNode(nil), selectedNodes...)
 		mutex.Unlock()
-		m.Answer = answerForNodes(domain, selectedNodes, includeWorkers)
+		m.Answer = answerForNodes(domain, selectedNodes, true)
 	} else { m.Answer = []dns.RR{} }
 	_ = w.WriteMsg(m)
+}
+
+func managerNodesOnly(source []swarm.SwarmNode) []swarm.SwarmNode {
+	var managers []swarm.SwarmNode
+	for _, node := range source {
+		if node.IsManager {
+			managers = append(managers, node)
+		}
+	}
+	return managers
+}
+
+// selectNodesForService returns the exact node set used to construct DNS answers.
+// A service with no eligible nodes falls back to the default node set and its
+// --return-workers policy, so refresh logs describe the same effective result.
+func selectNodesForService(mapping localServiceMapping, defaultNodes, serviceNodes []swarm.SwarmNode, includeDefaultWorkers bool) []swarm.SwarmNode {
+	fallback := append([]swarm.SwarmNode(nil), defaultNodes...)
+	if !includeDefaultWorkers {
+		fallback = managerNodesOnly(fallback)
+	}
+
+	if mapping.ManagerOnly {
+		managers := managerNodesOnly(serviceNodes)
+		if len(managers) > 0 {
+			return managers
+		}
+		return fallback
+	}
+	if len(serviceNodes) > 0 {
+		return append([]swarm.SwarmNode(nil), serviceNodes...)
+	}
+	return fallback
+}
+
+func logRefreshedServiceNodes(service string, serviceNodes []swarm.SwarmNode) {
+	if len(serviceNodes) == 0 {
+		logger.Printf("Refreshed nodes for service %q: <no eligible nodes>", service)
+		return
+	}
+	logger.Printf("Refreshed nodes for service %q: %v", service, serviceNodes)
 }
 
 func answerForNodes(domain string, selectedNodes []swarm.SwarmNode, includeWorkers bool) []dns.RR {
@@ -206,21 +227,8 @@ func refreshNodes() {
 		serviceNodes, serviceErr := client.ListActiveNodes(required...)
 		if serviceErr != nil { panic(serviceErr) }
 		refreshedByService[service] = serviceNodes
-		loggedServiceNodes := serviceNodes
-		if mapping.ManagerOnly {
-			var managerNodes []swarm.SwarmNode
-			for _, node := range serviceNodes {
-				if node.IsManager {
-					managerNodes = append(managerNodes, node)
-				}
-			}
-			if len(managerNodes) > 0 {
-				loggedServiceNodes = managerNodes
-			} else {
-				loggedServiceNodes = refreshedNodes
-			}
-		}
-		logger.Printf("Refreshed nodes for service %q: %v", service, loggedServiceNodes)
+		loggedServiceNodes := selectNodesForService(mapping, refreshedNodes, serviceNodes, returnWorkers)
+		logRefreshedServiceNodes(service, loggedServiceNodes)
 	}
 	mutex.Lock()
 	localServices = refreshedLocalServices

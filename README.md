@@ -50,7 +50,7 @@ $ dig +short bar.swarm.example.com @<IP OF ANY SWARM NODE>
 
 ## How it works
 
-SwarmDNS will answer requests for `A` records only, and only for names in the domains specified at the commandline. It will always return the IP addresses of __all active nodes__ in the swarm, in random order. (The `AVAILABILITY` column in `docker node ls` shows which nodes are currently `Active`.)
+SwarmDNS will answer requests for `A` records only, and only for names in the domains specified at the commandline. By default, it returns the IP addresses of all active swarm nodes, in random order. The `AVAILABILITY` column in `docker node ls` shows which nodes are currently `Active`.
 
 The list of active nodes is refreshed once a minute. The TTL of the returned records is also set to 60 seconds.
 
@@ -60,7 +60,19 @@ The list of active nodes is refreshed once a minute. The TTL of the returned rec
 
 ##### Domain
 
-The domains to return results for need to be specified using the `--domain` flag (e.g. `-domain swarm.example.com`).
+The domains to return results for need to be specified using the `--domain` flag (e.g. `-domain swarm.example.com`). The flag can be specified multiple times.
+
+##### Required services
+
+Use `--required-services` to provide a comma-separated list of Docker Swarm service names that must be running on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`.
+
+For example:
+
+```bash
+swarmdns --domain swarm.example.com --required-services web,api
+```
+
+Whitespace around service names is ignored. If the option is omitted or contains no service names, SwarmDNS keeps the default behaviour and includes all ready nodes.
 
 ##### Log
 
@@ -73,27 +85,11 @@ When given the `--log` flag, every matching request will be logged to STDOUT. Ex
 
 When using `--rate-limit xxx`, the number of simultaneous requests being worked on is limited to `xxx`. That means additional requests being sent in parallel will be delayed.
 
-#### Environment variables
-
-##### Required services
-
-Set the `SWARMDNS_REQUIRED_SERVICES` environment variable to a comma-separated list of Docker Swarm service names to require on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`. For example:
-
-    SWARMDNS_REQUIRED_SERVICES=web,api
-
-Whitespace around service names is ignored. If the variable is unset or contains no service names, SwarmDNS keeps the default behaviour and includes all ready nodes.
-
-##### Local services
-
-Set the `SWARMDNS_LOCAL_SERVICES` environment variable to a comma-separated list of `prefix=service` mappings. For example, `api=api-service,web=web-service` makes `api.swarm.example.com` resolve only to nodes running `api-service`, and `web.swarm.example.com` resolve only to nodes running `web-service`. The service must have a task whose desired and current states are both `running`.
-
-Append the optional `:manager` flag to a mapping (for example, `api=api-service:manager`) to use that mapping only when the service has a running task on a manager node. In that case, only manager nodes running the service are returned. If the service is running only on worker nodes, SwarmDNS falls back to the normal manager-node behaviour for that prefix. Unconfigured prefixes and the bare domain also keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
-
 #### Docker service labels
 
 ##### Local services
 
-The same mappings can be configured directly on Docker Swarm services using service labels, instead of (or alongside) `SWARMDNS_LOCAL_SERVICES`. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour:
+Configure per-service DNS mappings using Docker Swarm service labels. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour:
 
 ```bash
 docker service create --name api-service \
@@ -102,7 +98,9 @@ docker service create --name api-service \
   nginx
 ```
 
-This makes `api.swarm.example.com` resolve to manager nodes running `api-service`. If no manager is running a task for it, the normal manager-node response is used. Service labels are reread on each 60-second refresh. If an environment mapping and a service-label mapping use the same prefix, the service-label mapping takes precedence.
+This makes `api.swarm.example.com` resolve to manager nodes running `api-service`. If no manager is running a task for it, the normal manager-node response is used. Without the `swarmdns.managersonly` label, the mapping returns all ready nodes running the service, including workers. If the service has no running tasks, SwarmDNS falls back to the normal manager-node response. Unconfigured prefixes and the bare domain also keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
+
+Service labels are reread on each 60-second refresh. The `SWARMDNS_REQUIRED_SERVICES` and `SWARMDNS_LOCAL_SERVICES` environment variables are no longer used.
 
 ## Development
 

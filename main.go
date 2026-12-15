@@ -135,25 +135,25 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 		includeWorkers := returnWorkers
 		if mapped {
 			serviceNodes := nodesByService[mapping.Service]
-			if mapping.ManagerOnly {
-				includeWorkers = false
+			if mapping.ManagerOnly && len(serviceNodes) > 0 {
 				var managerNodes []swarm.SwarmNode
 				for _, node := range serviceNodes {
 					if node.IsManager {
 						managerNodes = append(managerNodes, node)
 					}
 				}
-				// Use the mapping only when the service has an active manager task.
-				// Otherwise retain the default manager-node response.
 				if len(managerNodes) > 0 {
 					selectedNodes = managerNodes
+					includeWorkers = false
 				}
-			} else if len(serviceNodes) > 0 {
-				// An inactive service must not produce an empty DNS response.
-				// Keep the default manager-node response until the service is running.
+				// If there are no eligible service nodes (including managers for
+				// manager-only mappings), keep the default node set and worker policy.
+			} else if !mapping.ManagerOnly && len(serviceNodes) > 0 {
 				selectedNodes = serviceNodes
 				includeWorkers = true
 			}
+			// An empty service result always retains the default node set and
+			// --return-workers policy.
 		}
 		selectedNodes = append([]swarm.SwarmNode(nil), selectedNodes...)
 		mutex.Unlock()
@@ -178,7 +178,7 @@ func answerForNodes(domain string, selectedNodes []swarm.SwarmNode, includeWorke
 func shuffleRRs(src []dns.RR) []dns.RR {
 	dest := make([]dns.RR, len(src))
 	perm := rand.Perm(len(src))
-	for i, v := range perm { dest[v] = src[i] }
+	for i, v := range src { dest[v] = src[i] }
 	return dest
 }
 
@@ -212,8 +212,6 @@ func refreshNodes() {
 					managerNodes = append(managerNodes, node)
 				}
 			}
-			// Manager-only services use active manager tasks when available.
-			// If the service only runs on workers, DNS falls back to all managers.
 			if len(managerNodes) > 0 {
 				loggedServiceNodes = managerNodes
 			} else {

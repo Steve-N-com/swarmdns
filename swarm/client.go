@@ -2,14 +2,11 @@ package swarm
 
 import (
 	"context"
-	"os"
 	"strings"
 
 	"github.com/moby/moby/api/types/swarm"
 	dockerclient "github.com/moby/moby/client"
 )
-
-const requiredServicesEnv = "SWARMDNS_REQUIRED_SERVICES"
 
 type SwarmNode struct {
 	Ip        string
@@ -33,16 +30,10 @@ type swarmClient struct {
 	requiredServices []string
 }
 
-func NewClient() (Client, error) {
+func NewClient(requiredServices []string) (Client, error) {
 	cli, err := dockerclient.New(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, err
-	}
-	var requiredServices []string
-	for _, service := range strings.Split(os.Getenv(requiredServicesEnv), ",") {
-		if service = strings.TrimSpace(service); service != "" {
-			requiredServices = append(requiredServices, service)
-		}
 	}
 	return swarmClient{api: cli, requiredServices: requiredServices}, nil
 }

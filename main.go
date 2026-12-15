@@ -36,6 +36,7 @@ var nodes []swarm.SwarmNode
 var mutex = &sync.Mutex{}
 var swarmDomains arrayFlags
 var requiredServices string
+var returnWorkers bool
 type localServiceMapping struct {
 	Service     string
 	ManagerOnly bool
@@ -51,6 +52,7 @@ func main() {
 	var handler dns.HandlerFunc
 	flag.Var(&swarmDomains, "domain", "[required] Domain to resolve addresses for (can be specified multiple times)")
 	flag.StringVar(&requiredServices, "required-services", "", "Comma-separated Docker Swarm services that must be running on each returned node")
+	flag.BoolVar(&returnWorkers, "return-workers", false, "Return worker nodes as well as manager nodes")
 	flag.BoolVar(&logflag, "log", false, "Log requests to stdout")
 	flag.Int64Var(&rateLimit, "rate-limit", 0, "Number of simultaneous requests being worked on")
 	flag.Parse()
@@ -129,10 +131,11 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 		mutex.Lock()
 		mapping, mapped := localServiceForDomain(domain, *swarmDomain)
 		selectedNodes := nodes
-		includeWorkers := false
+		includeWorkers := returnWorkers
 		if mapped {
 			serviceNodes := nodesByService[mapping.Service]
 			if mapping.ManagerOnly {
+				includeWorkers = false
 				var managerNodes []swarm.SwarmNode
 				for _, node := range serviceNodes {
 					if node.IsManager {

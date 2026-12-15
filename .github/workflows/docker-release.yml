@@ -22,6 +22,15 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Update Docker Hub repository description
+        uses: peter-evans/dockerhub-description@v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.DOCKERHUB_IMAGE }}
+          short-description: ${{ github.event.repository.description }}
+          readme-filepath: README.md
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 

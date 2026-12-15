@@ -15,10 +15,22 @@ jobs:
   tag-version:
     runs-on: ubuntu-latest
     steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: swarmdns
+          permission-contents: write
+
       - name: Check out version change
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Use the GitHub App token so tag pushes trigger downstream workflows.
+          token: ${{ steps.app-token.outputs.token }}
 
       - name: Validate version, normalize master, and create branch-specific tag
         shell: bash

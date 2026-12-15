@@ -30,7 +30,7 @@ type swarmClient struct {
 	requiredServices []string
 }
 
-func NewClient(requiredServices []string) (Client, error) {
+func NewClient(requiredServices ...string) (Client, error) {
 	cli, err := dockerclient.New(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, err

@@ -100,16 +100,17 @@ When using `--rate-limit xxx`, the number of simultaneous requests being worked 
 
 ##### Local services
 
-Configure per-service DNS mappings using Docker Swarm service labels. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour:
+Configure per-service DNS mappings using Docker Swarm service labels. Set `swarmdns.service=<prefix>` on a service; the service's own name is used as the target service. Set `swarmdns.managersonly=true` to enable the optional manager-only behaviour. The optional `swarmdns.requiredservices` label accepts a comma-separated list of additional Docker Swarm service names that must also have running tasks on each node returned for this mapping:
 
 ```bash
 docker service create --name api-service \
   --label swarmdns.service=api \
   --label swarmdns.managersonly=true \
+  --label swarmdns.requiredservices=database,cache \
   nginx
 ```
 
-This makes `api.swarm.example.com` resolve to manager nodes running `api-service`. If no manager is running a task for it, the normal manager-node response is used. Without the `swarmdns.managersonly` label, the mapping returns all ready nodes running the service, including workers. If the service has no running tasks, SwarmDNS falls back to the normal manager-node response. Unconfigured prefixes and the bare domain also keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
+This makes `api.swarm.example.com` resolve to nodes running `api-service`, `database`, and `cache`. All listed services must have at least one task on a node with both desired state and current state `running`. If no manager is running a task for a manager-only mapping, the normal manager-node response is used. Without the `swarmdns.managersonly` label, the mapping returns all ready nodes running the service, including workers. If the service has no running tasks, SwarmDNS falls back to the normal manager-node response. Unconfigured prefixes and the bare domain also keep the normal manager-node behaviour. Only one prefix label immediately before the configured domain is considered.
 
 Service labels are reread on each 60-second refresh. The `SWARMDNS_REQUIRED_SERVICES` and `SWARMDNS_LOCAL_SERVICES` environment variables are no longer used.
 

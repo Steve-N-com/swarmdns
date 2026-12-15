@@ -38,7 +38,7 @@ jobs:
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
             const baseRef = pr.base.sha;
-            const headRef = pr.head.sha;
+            const headRef = 'refs/pull/' + pr.number + '/head';
             const marker = '<!-- swarmdns-version-pr-check -->';
 
             async function readVersion(ref) {

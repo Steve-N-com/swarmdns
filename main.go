@@ -64,7 +64,7 @@ func main() {
 	localServices = make(map[string]localServiceMapping)
 	nodesByService = make(map[string][]swarm.SwarmNode)
 	if rateLimit > 0 { logger.Printf("Limiting the number of simultaneous requests to %d", rateLimit) }
-	client, err = swarm.NewClient(parseRequiredServices(requiredServices))
+	client, err = swarm.NewClient(parseRequiredServices(requiredServices)...)
 	if err != nil { panic(err) }
 	refreshNodes()
 	ticker := time.NewTicker(time.Second * NodeRefreshInterval)

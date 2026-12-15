@@ -29,6 +29,7 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: swarmdns
           permission-contents: write
+          permission-issues: write
 
       - name: Check and automatically update VERSION when missing
         uses: actions/github-script@v7
@@ -131,6 +132,24 @@ jobs:
 
             if (!/^\d+\.\d+\.\d+-\d+$/.test(headVersion.value)) {
               core.setFailed("Invalid development VERSION '" + headVersion.value + "'. It must use X.Y.Z-N format, for example 0.7.0-1.");
+              return;
+            }
+
+            const baseMatch = baseVersion.value.match(/^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/);
+            const headMatch = headVersion.value.match(/^(\d+)\.(\d+)\.(\d+)-(\d+)$/);
+            if (!baseMatch) {
+              core.setFailed("Invalid base VERSION '" + baseVersion.value + "'. Expected X.Y.Z or X.Y.Z-N format.");
+              return;
+            }
+
+            const baseSuffix = baseMatch[4] === undefined ? 0 : Number(baseMatch[4]);
+            const headSuffix = Number(headMatch[4]);
+            if (headSuffix < baseSuffix) {
+              const message = '**VERSION check failed.** The pull request version **' + headVersion.value +
+                '** has a lower numeric suffix than the base version **' + baseVersion.value +
+                '**. The suffix must be at least **' + baseSuffix + '**.';
+              await updateStatusComment(message);
+              core.setFailed('Development version suffix ' + headSuffix + ' is lower than base suffix ' + baseSuffix + '.');
               return;
             }
 

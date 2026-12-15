@@ -1,0 +1,104 @@
+name: Pull request version check
+
+on:
+  pull_request_target:
+    branches:
+      - develop
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  check-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check VERSION change and suggest an increment when missing
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const baseRef = pr.base.sha;
+            const headRef = pr.head.sha;
+
+            async function readVersion(ref) {
+              const response = await github.rest.repos.getContent({
+                owner,
+                repo,
+                path: 'VERSION',
+                ref,
+              });
+
+              if (Array.isArray(response.data) || response.data.type !== 'file') {
+                throw new Error('VERSION is not a regular file.');
+              }
+
+              return Buffer.from(response.data.content, 'base64').toString('utf8').trim();
+            }
+
+            const baseVersion = await readVersion(baseRef);
+            const headVersion = await readVersion(headRef);
+            const marker = '<!-- swarmdns-version-pr-check -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: pr.number,
+              per_page: 100,
+            });
+            const existingComment = comments.find(comment =>
+              comment.user.type === 'Bot' && comment.body.includes(marker)
+            );
+
+            function updateSuggestionComment(body) {
+              const fullBody = `${marker}
+            ${body}`;
+
+              if (existingComment) {
+                return github.rest.issues.updateComment({
+                  owner,
+                  repo,
+                  comment_id: existingComment.id,
+                  body: fullBody,
+                });
+              }
+
+              return github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: pr.number,
+                body: fullBody,
+              });
+            }
+
+            if (headVersion === baseVersion) {
+              const match = baseVersion.match(/^(\\d+)\\.(\\d+)\\.(\\d+)(?:-(\\d+))?$/);
+              if (!match) {
+                core.setFailed(`VERSION was not changed, and the base version '${baseVersion}' cannot be incremented automatically. Update VERSION to X.Y.Z-N.`);
+                return;
+              }
+
+              const suggestedVersion = `${match[1]}.${match[2]}.${match[3]}-${match[4] === undefined ? 1 : Number(match[4]) + 1}`;
+              await updateSuggestionComment(
+                `**VERSION was not changed in this pull request.** Please update `VERSION` to ` ${suggestedVersion} ` (suggested next development version). A reviewer or contributor can edit this value if a different version is appropriate, then push the change to this PR.`
+              );
+              core.setFailed(`VERSION must change in the pull request. Suggested value: ${suggestedVersion}`);
+              return;
+            }
+
+            if (!/^\\d+\\.\\d+\\.\\d+-\\d+$/.test(headVersion)) {
+              core.setFailed(`Invalid development VERSION '${headVersion}'. It must use X.Y.Z-N format, for example 0.7.0-1.`);
+              return;
+            }
+
+            if (existingComment) {
+              await updateSuggestionComment('**VERSION check passed.** The pull request changes VERSION and the value uses the required X.Y.Z-N format.');
+            }
+
+            core.info(`VERSION changed from ${baseVersion} to ${headVersion} and has the required development suffix.`);

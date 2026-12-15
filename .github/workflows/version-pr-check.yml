@@ -11,7 +11,7 @@ on:
       - ready_for_review
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
   issues: write
 
@@ -19,14 +19,27 @@ jobs:
   check-version:
     runs-on: ubuntu-latest
     steps:
-      - name: Check VERSION change and suggest an increment when missing
+      # No PR code is checked out or executed. The App token only updates VERSION.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: swarmdns
+          permission-contents: write
+
+      - name: Check and automatically update VERSION when missing
         uses: actions/github-script@v7
         with:
+          github-token: ${{ steps.app-token.outputs.token }}
           script: |
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
             const baseRef = pr.base.sha;
             const headRef = pr.head.sha;
+            const marker = '<!-- swarmdns-version-pr-check -->';
 
             async function readVersion(ref) {
               const response = await github.rest.repos.getContent({
@@ -40,12 +53,12 @@ jobs:
                 throw new Error('VERSION is not a regular file.');
               }
 
-              return Buffer.from(response.data.content, 'base64').toString('utf8').trim();
+              return {
+                value: Buffer.from(response.data.content, 'base64').toString('utf8').trim(),
+                sha: response.data.sha,
+              };
             }
 
-            const baseVersion = await readVersion(baseRef);
-            const headVersion = await readVersion(headRef);
-            const marker = '<!-- swarmdns-version-pr-check -->';
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
               repo,
@@ -56,49 +69,73 @@ jobs:
               comment.user.type === 'Bot' && comment.body.includes(marker)
             );
 
-            function updateSuggestionComment(body) {
-              const fullBody = `${marker}
-            ${body}`;
+            async function updateStatusComment(body) {
+              const fullBody = marker + '\n' + body;
 
               if (existingComment) {
-                return github.rest.issues.updateComment({
+                await github.rest.issues.updateComment({
                   owner,
                   repo,
                   comment_id: existingComment.id,
                   body: fullBody,
                 });
+              } else {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: pr.number,
+                  body: fullBody,
+                });
               }
-
-              return github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: pr.number,
-                body: fullBody,
-              });
             }
 
-            if (headVersion === baseVersion) {
-              const match = baseVersion.match(/^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/);
+            const baseVersion = await readVersion(baseRef);
+            const headVersion = await readVersion(headRef);
+
+            if (headVersion.value === baseVersion.value) {
+              const match = baseVersion.value.match(/^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/);
               if (!match) {
-                core.setFailed(`VERSION was not changed, and the base version '${baseVersion}' cannot be incremented automatically. Update VERSION to X.Y.Z-N.`);
+                core.setFailed("VERSION was not changed, and base version '" + baseVersion.value + "' cannot be incremented automatically. Update VERSION to X.Y.Z-N.");
                 return;
               }
 
-              const suggestedVersion = `${match[1]}.${match[2]}.${match[3]}-${match[4] === undefined ? 1 : Number(match[4]) + 1}`;
-              await updateSuggestionComment(
-                "**VERSION was not changed in this pull request.** Please update `VERSION` to **" + suggestedVersion + "** (suggested next development version). A reviewer or contributor can edit this value if a different version is appropriate, then push the change to this PR."
+              // A repository-scoped App token cannot write to a fork's branch.
+              if (!pr.head.repo || pr.head.repo.full_name !== owner + '/' + repo) {
+                await updateStatusComment(
+                  '**VERSION was not changed.** Automatic version updates are not available for pull requests from forks. Please update VERSION manually to the next X.Y.Z-N value.'
+                );
+                core.setFailed('Cannot automatically update VERSION on a fork branch. Update VERSION manually.');
+                return;
+              }
+
+              const nextSuffix = match[4] === undefined ? 1 : Number(match[4]) + 1;
+              const suggestedVersion = match[1] + '.' + match[2] + '.' + match[3] + '-' + nextSuffix;
+
+              // Commit only VERSION to the PR branch.
+              await github.rest.repos.createOrUpdateFileContents({
+                owner,
+                repo,
+                path: 'VERSION',
+                message: 'chore: bump development version to ' + suggestedVersion,
+                content: Buffer.from(suggestedVersion + '\n').toString('base64'),
+                sha: headVersion.sha,
+                branch: pr.head.ref,
+              });
+
+              await updateStatusComment(
+                '**VERSION was not changed, so it has been updated automatically** to **' + suggestedVersion + '** on this pull request branch. The version check will run again against the new commit. You can still change the value if a different version is appropriate.'
               );
-              core.setFailed(`VERSION must change in the pull request. Suggested value: ${suggestedVersion}`);
+              core.info('Updated VERSION from ' + baseVersion.value + ' to ' + suggestedVersion + ' on PR branch ' + pr.head.ref + '.');
               return;
             }
 
-            if (!/^\d+\.\d+\.\d+-\d+$/.test(headVersion)) {
-              core.setFailed(`Invalid development VERSION '${headVersion}'. It must use X.Y.Z-N format, for example 0.7.0-1.`);
+            if (!/^\d+\.\d+\.\d+-\d+$/.test(headVersion.value)) {
+              core.setFailed("Invalid development VERSION '" + headVersion.value + "'. It must use X.Y.Z-N format, for example 0.7.0-1.");
               return;
             }
 
             if (existingComment) {
-              await updateSuggestionComment('**VERSION check passed.** The pull request changes VERSION and the value uses the required X.Y.Z-N format.');
+              await updateStatusComment('**VERSION check passed.** The pull request changes VERSION and the value uses the required X.Y.Z-N format.');
             }
 
-            core.info(`VERSION changed from ${baseVersion} to ${headVersion} and has the required development suffix.`);
+            core.info('VERSION changed from ' + baseVersion.value + ' to ' + headVersion.value + ' and has the required development suffix.');

@@ -61,10 +61,14 @@ func main() {
 	}
 	logger = log.New(os.Stderr, "", 0)
 	logger.Printf("Using domains: %v", swarmDomains)
+	requiredServiceNames := parseRequiredServices(requiredServices)
+	if len(requiredServiceNames) > 0 {
+		logger.Printf("Required services: %v", requiredServiceNames)
+	}
 	localServices = make(map[string]localServiceMapping)
 	nodesByService = make(map[string][]swarm.SwarmNode)
 	if rateLimit > 0 { logger.Printf("Limiting the number of simultaneous requests to %d", rateLimit) }
-	client, err = swarm.NewClient(parseRequiredServices(requiredServices)...)
+	client, err = swarm.NewClient(requiredServiceNames...)
 	if err != nil { panic(err) }
 	refreshNodes()
 	ticker := time.NewTicker(time.Second * NodeRefreshInterval)

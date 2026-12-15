@@ -78,7 +78,7 @@ jobs:
             }
 
             if (headVersion === baseVersion) {
-              const match = baseVersion.match(/^(\d+)\\.(\d+)\\.(\d+)(?:-(\d+))?$/);
+              const match = baseVersion.match(/^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/);
               if (!match) {
                 core.setFailed(`VERSION was not changed, and the base version '${baseVersion}' cannot be incremented automatically. Update VERSION to X.Y.Z-N.`);
                 return;
@@ -92,7 +92,7 @@ jobs:
               return;
             }
 
-            if (!/^\d+\\.\d+\\.\d+-\d+$/.test(headVersion)) {
+            if (!/^\d+\.\d+\.\d+-\d+$/.test(headVersion)) {
               core.setFailed(`Invalid development VERSION '${headVersion}'. It must use X.Y.Z-N format, for example 0.7.0-1.`);
               return;
             }

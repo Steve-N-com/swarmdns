@@ -38,8 +38,9 @@ var swarmDomains arrayFlags
 var requiredServices string
 var returnWorkers bool
 type localServiceMapping struct {
-	Service     string
-	ManagerOnly bool
+	Service         string
+	ManagerOnly     bool
+	RequiredServices []string
 }
 
 var localServices map[string]localServiceMapping
@@ -193,12 +194,14 @@ func refreshNodes() {
 		refreshedLocalServices[mapping.Prefix] = localServiceMapping{
 			Service: mapping.Service,
 			ManagerOnly: mapping.ManagerOnly,
+			RequiredServices: mapping.RequiredServices,
 		}
 	}
 	for _, mapping := range refreshedLocalServices {
 		service := mapping.Service
 		if _, exists := refreshedByService[service]; exists { continue }
-		serviceNodes, serviceErr := client.ListActiveNodes(service)
+		required := append([]string{service}, mapping.RequiredServices...)
+		serviceNodes, serviceErr := client.ListActiveNodes(required...)
 		if serviceErr != nil { panic(serviceErr) }
 		refreshedByService[service] = serviceNodes
 		loggedServiceNodes := serviceNodes

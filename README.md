@@ -50,7 +50,7 @@ $ dig +short bar.swarm.example.com @<IP OF ANY SWARM NODE>
 
 ## How it works
 
-SwarmDNS will answer requests for `A` records only, and only for names in the domains specified at the commandline. By default, it returns the IP addresses of all active swarm nodes, in random order. The `AVAILABILITY` column in `docker node ls` shows which nodes are currently `Active`.
+SwarmDNS will answer requests for `A` records only, and only for names in the domains specified at the commandline. By default, it returns the IP addresses of active manager nodes, in random order. Use `--return-workers` to include all active swarm nodes, including workers. The `AVAILABILITY` column in `docker node ls` shows which nodes are currently `Active`.
 
 The list of active nodes is refreshed once a minute. The TTL of the returned records is also set to 60 seconds.
 

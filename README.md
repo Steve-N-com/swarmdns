@@ -62,6 +62,17 @@ The list of active nodes is refreshed once a minute. The TTL of the returned rec
 
 The domains to return results for need to be specified using the `--domain` flag (e.g. `-domain swarm.example.com`). The flag can be specified multiple times.
 
+##### Return workers
+
+By default, SwarmDNS returns only manager-node IP addresses. Use `--return-workers` to include all ready swarm nodes, including workers. When combined with `--required-services`, the option returns every ready node (manager or worker) that has all required services running.
+
+For example:
+
+```bash
+swarmdns --domain swarm.example.com --return-workers
+swarmdns --domain swarm.example.com --required-services web,api --return-workers
+```
+
 ##### Required services
 
 Use `--required-services` to provide a comma-separated list of Docker Swarm service names that must be running on each returned node. A node is included only when it has at least one task for every configured service with both desired state and current state `running`.

@@ -15,9 +15,10 @@ type SwarmNode struct {
 }
 
 type ServiceMapping struct {
-	Prefix      string
-	Service     string
-	ManagerOnly bool
+	Prefix           string
+	Service          string
+	ManagerOnly      bool
+	RequiredServices []string
 }
 
 type Client interface {
@@ -38,6 +39,16 @@ func NewClient(requiredServices ...string) (Client, error) {
 	return swarmClient{api: cli, requiredServices: requiredServices}, nil
 }
 
+func parseRequiredServices(value string) []string {
+	var services []string
+	for _, service := range strings.Split(value, ",") {
+		if service = strings.TrimSpace(service); service != "" {
+			services = append(services, service)
+		}
+	}
+	return services
+}
+
 func (client swarmClient) ListLocalServiceMappings() ([]ServiceMapping, error) {
 	result, err := client.api.ServiceList(context.Background(), dockerclient.ServiceListOptions{})
 	if err != nil {
@@ -53,9 +64,10 @@ func (client swarmClient) ListLocalServiceMappings() ([]ServiceMapping, error) {
 		}
 		managerOnly := strings.EqualFold(strings.TrimSpace(labels["swarmdns.managersonly"]), "true")
 		mappings = append(mappings, ServiceMapping{
-			Prefix:      prefix,
-			Service:     service.Spec.Annotations.Name,
-			ManagerOnly: managerOnly,
+			Prefix:           prefix,
+			Service:          service.Spec.Annotations.Name,
+			ManagerOnly:      managerOnly,
+			RequiredServices: parseRequiredServices(labels["swarmdns.requiredservices"]),
 		})
 	}
 	return mappings, nil

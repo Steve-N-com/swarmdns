@@ -178,7 +178,9 @@ func answerForNodes(domain string, selectedNodes []swarm.SwarmNode, includeWorke
 func shuffleRRs(src []dns.RR) []dns.RR {
 	dest := make([]dns.RR, len(src))
 	perm := rand.Perm(len(src))
-	for i, v := range src { dest[v] = src[i] }
+	for i, index := range perm {
+		dest[i] = src[index]
+	}
 	return dest
 }
 

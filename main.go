@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"log"
@@ -17,6 +18,9 @@ import (
 	"github.com/miekg/dns"
 )
 
+//go:embed VERSION
+var version string
+
 type arrayFlags []string
 func (i *arrayFlags) String() string { return "my string representation" }
 func (i *arrayFlags) Set(value string) error { *i = append(*i, value); return nil }
@@ -31,19 +35,25 @@ var rateLimit int64
 var nodes []swarm.SwarmNode
 var mutex = &sync.Mutex{}
 var swarmDomains arrayFlags
+var requiredServices string
+var returnWorkers bool
 type localServiceMapping struct {
-	Service     string
-	ManagerOnly bool
+	Service         string
+	ManagerOnly     bool
+	RequiredServices []string
 }
 
 var localServices map[string]localServiceMapping
-var environmentLocalServices map[string]localServiceMapping
 var nodesByService map[string][]swarm.SwarmNode
 
 func main() {
+	log.Printf("SwarmDNS %s", strings.TrimSpace(version))
+
 	var err error
 	var handler dns.HandlerFunc
 	flag.Var(&swarmDomains, "domain", "[required] Domain to resolve addresses for (can be specified multiple times)")
+	flag.StringVar(&requiredServices, "required-services", "", "Comma-separated Docker Swarm services that must be running on each returned node")
+	flag.BoolVar(&returnWorkers, "return-workers", false, "Return worker nodes as well as manager nodes")
 	flag.BoolVar(&logflag, "log", false, "Log requests to stdout")
 	flag.Int64Var(&rateLimit, "rate-limit", 0, "Number of simultaneous requests being worked on")
 	flag.Parse()
@@ -54,11 +64,14 @@ func main() {
 	}
 	logger = log.New(os.Stderr, "", 0)
 	logger.Printf("Using domains: %v", swarmDomains)
-	environmentLocalServices = parseLocalServices(os.Getenv("SWARMDNS_LOCAL_SERVICES"))
-	localServices = environmentLocalServices
+	requiredServiceNames := parseRequiredServices(requiredServices)
+	if len(requiredServiceNames) > 0 {
+		logger.Printf("Required services: %v", requiredServiceNames)
+	}
+	localServices = make(map[string]localServiceMapping)
 	nodesByService = make(map[string][]swarm.SwarmNode)
 	if rateLimit > 0 { logger.Printf("Limiting the number of simultaneous requests to %d", rateLimit) }
-	client, err = swarm.NewClient()
+	client, err = swarm.NewClient(requiredServiceNames...)
 	if err != nil { panic(err) }
 	refreshNodes()
 	ticker := time.NewTicker(time.Second * NodeRefreshInterval)
@@ -86,6 +99,16 @@ func main() {
 	}
 }
 
+func parseRequiredServices(value string) []string {
+	var services []string
+	for _, service := range strings.Split(value, ",") {
+		if service = strings.TrimSpace(service); service != "" {
+			services = append(services, service)
+		}
+	}
+	return services
+}
+
 func matchingDomain(domain string) *string {
 	normalizedDomain := strings.ToLower(domain)
 	for _, name := range swarmDomains {
@@ -108,34 +131,56 @@ func handleRequest(w dns.ResponseWriter, r *dns.Msg) {
 		}
 		mutex.Lock()
 		mapping, mapped := localServiceForDomain(domain, *swarmDomain)
-		selectedNodes := nodes
-		includeWorkers := false
+		selectedNodes := append([]swarm.SwarmNode(nil), nodes...)
 		if mapped {
-			serviceNodes := nodesByService[mapping.Service]
-			if mapping.ManagerOnly {
-				var managerNodes []swarm.SwarmNode
-				for _, node := range serviceNodes {
-					if node.IsManager {
-						managerNodes = append(managerNodes, node)
-					}
-				}
-				// Use the mapping only when the service has an active manager task.
-				// Otherwise retain the default manager-node response.
-				if len(managerNodes) > 0 {
-					selectedNodes = managerNodes
-				}
-			} else if len(serviceNodes) > 0 {
-				// An inactive service must not produce an empty DNS response.
-				// Keep the default manager-node response until the service is running.
-				selectedNodes = serviceNodes
-				includeWorkers = true
-			}
+			selectedNodes = selectNodesForService(mapping, nodes, nodesByService[mapping.Service], returnWorkers)
+		} else if !returnWorkers {
+			selectedNodes = managerNodesOnly(selectedNodes)
 		}
-		selectedNodes = append([]swarm.SwarmNode(nil), selectedNodes...)
 		mutex.Unlock()
-		m.Answer = answerForNodes(domain, selectedNodes, includeWorkers)
+		m.Answer = answerForNodes(domain, selectedNodes, true)
 	} else { m.Answer = []dns.RR{} }
 	_ = w.WriteMsg(m)
+}
+
+func managerNodesOnly(source []swarm.SwarmNode) []swarm.SwarmNode {
+	var managers []swarm.SwarmNode
+	for _, node := range source {
+		if node.IsManager {
+			managers = append(managers, node)
+		}
+	}
+	return managers
+}
+
+// selectNodesForService returns the exact node set used to construct DNS answers.
+// A service with no eligible nodes falls back to the default node set and its
+// --return-workers policy, so refresh logs describe the same effective result.
+func selectNodesForService(mapping localServiceMapping, defaultNodes, serviceNodes []swarm.SwarmNode, includeDefaultWorkers bool) []swarm.SwarmNode {
+	fallback := append([]swarm.SwarmNode(nil), defaultNodes...)
+	if !includeDefaultWorkers {
+		fallback = managerNodesOnly(fallback)
+	}
+
+	if mapping.ManagerOnly {
+		managers := managerNodesOnly(serviceNodes)
+		if len(managers) > 0 {
+			return managers
+		}
+		return fallback
+	}
+	if len(serviceNodes) > 0 {
+		return append([]swarm.SwarmNode(nil), serviceNodes...)
+	}
+	return fallback
+}
+
+func logRefreshedServiceNodes(service string, serviceNodes []swarm.SwarmNode) {
+	if len(serviceNodes) == 0 {
+		logger.Printf("Refreshed nodes for service %q: <no eligible nodes>", service)
+		return
+	}
+	logger.Printf("Refreshed nodes for service %q: %v", service, serviceNodes)
 }
 
 func answerForNodes(domain string, selectedNodes []swarm.SwarmNode, includeWorkers bool) []dns.RR {
@@ -154,7 +199,9 @@ func answerForNodes(domain string, selectedNodes []swarm.SwarmNode, includeWorke
 func shuffleRRs(src []dns.RR) []dns.RR {
 	dest := make([]dns.RR, len(src))
 	perm := rand.Perm(len(src))
-	for i, v := range perm { dest[v] = src[i] }
+	for i, index := range perm {
+		dest[i] = src[index]
+	}
 	return dest
 }
 
@@ -162,43 +209,26 @@ func refreshNodes() {
 	refreshedNodes, err := client.ListActiveNodes()
 	if err != nil { panic(err) }
 
-	refreshedLocalServices := make(map[string]localServiceMapping, len(environmentLocalServices))
-	for prefix, mapping := range environmentLocalServices {
-		refreshedLocalServices[prefix] = mapping
-	}
 	labelMappings, err := client.ListLocalServiceMappings()
 	if err != nil { panic(err) }
+	refreshedLocalServices := make(map[string]localServiceMapping, len(labelMappings))
+	refreshedByService := make(map[string][]swarm.SwarmNode)
 	for _, mapping := range labelMappings {
 		refreshedLocalServices[mapping.Prefix] = localServiceMapping{
 			Service: mapping.Service,
 			ManagerOnly: mapping.ManagerOnly,
+			RequiredServices: mapping.RequiredServices,
 		}
 	}
-
-	refreshedByService := make(map[string][]swarm.SwarmNode)
 	for _, mapping := range refreshedLocalServices {
 		service := mapping.Service
 		if _, exists := refreshedByService[service]; exists { continue }
-		serviceNodes, serviceErr := client.ListActiveNodes(service)
+		required := append([]string{service}, mapping.RequiredServices...)
+		serviceNodes, serviceErr := client.ListActiveNodes(required...)
 		if serviceErr != nil { panic(serviceErr) }
 		refreshedByService[service] = serviceNodes
-		loggedServiceNodes := serviceNodes
-		if mapping.ManagerOnly {
-			var managerNodes []swarm.SwarmNode
-			for _, node := range serviceNodes {
-				if node.IsManager {
-					managerNodes = append(managerNodes, node)
-				}
-			}
-			// Manager-only services use active manager tasks when available.
-			// If the service only runs on workers, DNS falls back to all managers.
-			if len(managerNodes) > 0 {
-				loggedServiceNodes = managerNodes
-			} else {
-				loggedServiceNodes = refreshedNodes
-			}
-		}
-		logger.Printf("Refreshed nodes for service %q: %v", service, loggedServiceNodes)
+		loggedServiceNodes := selectNodesForService(mapping, refreshedNodes, serviceNodes, returnWorkers)
+		logRefreshedServiceNodes(service, loggedServiceNodes)
 	}
 	mutex.Lock()
 	localServices = refreshedLocalServices
@@ -206,22 +236,6 @@ func refreshNodes() {
 	nodesByService = refreshedByService
 	logger.Printf("Refreshed nodes: %v", nodes)
 	mutex.Unlock()
-}
-
-func parseLocalServices(value string) map[string]localServiceMapping {
-	result := make(map[string]localServiceMapping)
-	for _, entry := range strings.Split(value, ",") {
-		parts := strings.SplitN(strings.TrimSpace(entry), "=", 2)
-		if len(parts) != 2 { continue }
-		prefix := strings.ToLower(strings.TrimSpace(parts[0]))
-		serviceAndFlag := strings.SplitN(strings.TrimSpace(parts[1]), ":", 2)
-		service := strings.TrimSpace(serviceAndFlag[0])
-		managerOnly := len(serviceAndFlag) == 2 && strings.EqualFold(strings.TrimSpace(serviceAndFlag[1]), "manager")
-		if prefix != "" && service != "" {
-			result[prefix] = localServiceMapping{Service: service, ManagerOnly: managerOnly}
-		}
-	}
-	return result
 }
 
 func localServiceForDomain(domain, baseDomain string) (localServiceMapping, bool) {

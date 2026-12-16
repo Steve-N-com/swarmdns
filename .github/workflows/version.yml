@@ -1,0 +1,94 @@
+name: Version tag
+
+on:
+  push:
+    branches:
+      - develop
+      - master
+    paths:
+      - VERSION
+
+permissions:
+  contents: write
+
+jobs:
+  tag-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: swarmdns
+          permission-contents: write
+
+      - name: Check out version change
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # Use the GitHub App token so tag pushes trigger downstream workflows.
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Validate version, normalize master, and create branch-specific tag
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]; then
+            echo "Invalid VERSION: '$version'" >&2
+            exit 1
+          fi
+
+          case "$GITHUB_REF_NAME" in
+            develop) prefix="p" ;;
+            master)
+              prefix="v"
+              # Build suffixes are development-only; remove them from master.
+              if [[ "$version" == *-* ]]; then
+                version="${version%%-*}"
+                printf '%s\n' "$version" > VERSION
+
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git add VERSION
+                git commit -m "chore: normalize VERSION for release"
+                git push origin HEAD:master
+              fi
+              ;;
+            *)
+              echo "Unsupported branch: $GITHUB_REF_NAME" >&2
+              exit 1
+              ;;
+          esac
+
+          tag="${prefix}${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists: $tag" >&2
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "SwarmDNS $version"
+          git push origin "$tag"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          version="$(tr -d '[:space:]' < VERSION)"
+          case "$GITHUB_REF_NAME" in
+            develop)
+              gh release create "p${version}" --generate-notes --prerelease
+              ;;
+            master)
+              gh release create "v${version}" --generate-notes --latest
+              ;;
+          esac

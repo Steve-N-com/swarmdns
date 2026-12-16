@@ -2,14 +2,11 @@ package swarm
 
 import (
 	"context"
-	"os"
 	"strings"
 
 	"github.com/moby/moby/api/types/swarm"
 	dockerclient "github.com/moby/moby/client"
 )
-
-const requiredServicesEnv = "SWARMDNS_REQUIRED_SERVICES"
 
 type SwarmNode struct {
 	Ip        string
@@ -18,9 +15,10 @@ type SwarmNode struct {
 }
 
 type ServiceMapping struct {
-	Prefix      string
-	Service     string
-	ManagerOnly bool
+	Prefix           string
+	Service          string
+	ManagerOnly      bool
+	RequiredServices []string
 }
 
 type Client interface {
@@ -33,18 +31,22 @@ type swarmClient struct {
 	requiredServices []string
 }
 
-func NewClient() (Client, error) {
+func NewClient(requiredServices ...string) (Client, error) {
 	cli, err := dockerclient.New(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, err
 	}
-	var requiredServices []string
-	for _, service := range strings.Split(os.Getenv(requiredServicesEnv), ",") {
+	return swarmClient{api: cli, requiredServices: requiredServices}, nil
+}
+
+func parseRequiredServices(value string) []string {
+	var services []string
+	for _, service := range strings.Split(value, ",") {
 		if service = strings.TrimSpace(service); service != "" {
-			requiredServices = append(requiredServices, service)
+			services = append(services, service)
 		}
 	}
-	return swarmClient{api: cli, requiredServices: requiredServices}, nil
+	return services
 }
 
 func (client swarmClient) ListLocalServiceMappings() ([]ServiceMapping, error) {
@@ -62,9 +64,10 @@ func (client swarmClient) ListLocalServiceMappings() ([]ServiceMapping, error) {
 		}
 		managerOnly := strings.EqualFold(strings.TrimSpace(labels["swarmdns.managersonly"]), "true")
 		mappings = append(mappings, ServiceMapping{
-			Prefix:      prefix,
-			Service:     service.Spec.Annotations.Name,
-			ManagerOnly: managerOnly,
+			Prefix:           prefix,
+			Service:          service.Spec.Annotations.Name,
+			ManagerOnly:      managerOnly,
+			RequiredServices: parseRequiredServices(labels["swarmdns.requiredservices"]),
 		})
 	}
 	return mappings, nil
